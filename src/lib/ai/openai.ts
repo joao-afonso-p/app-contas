@@ -218,7 +218,7 @@ async function consumeStream(body: ReadableStream<Uint8Array>, onProgress?: (lat
 export function isSavingsTransfer(...texts: string[]): boolean {
   const t = normalizeDesc(texts.join(' '))
   if (!t.includes('poupanca')) return false
-  return t.includes('reforco') || /(transf\w*|aplicacao|constituicao|deposito|entrega)\b.{0,25}poupanca/.test(t) || t.includes('poupanca bpi')
+  return t.includes('reforco') || t.includes('mobilizacao') || /(transf\w*|aplicacao|constituicao|deposito|entrega)\b.{0,25}poupanca/.test(t) || t.includes('poupanca bpi')
 }
 
 function normalizeResult(parsed: unknown, categoryNames: string[]): ExtractResult {
