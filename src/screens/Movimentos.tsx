@@ -356,6 +356,8 @@ export function Movimentos() {
                       // Botões da linha e janelas abertas a partir dela não selecionam.
                       if (!e.currentTarget.contains(target) || target.closest('button')) return
                       if (!e.shiftKey && window.getSelection()?.toString()) return
+                      // O contorno de foco é só para quem usa o teclado.
+                      if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
                       pick(m.id, e.shiftKey)
                     }}
                     onKeyDown={(e) => {
