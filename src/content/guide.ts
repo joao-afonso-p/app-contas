@@ -253,7 +253,7 @@ export const GUIDE: GuideSection[] = [
         blocks: [
           {
             t: 'p',
-            text: 'Em Movimentos usas "+ Movimento" para registar depósitos, saídas e **transferências entre baldes**. O saldo de cada balde é sempre: o que foi planeado mais os movimentos.',
+            text: 'Em Movimentos usas "+ Movimento" para registar depósitos, saídas e **transferências entre baldes**. O saldo de cada balde é sempre: o que foi planeado mais os movimentos. No computador, clica nas linhas para ver a soma das que escolheste (Shift+clique apanha um intervalo).',
           },
           {
             t: 'example',
