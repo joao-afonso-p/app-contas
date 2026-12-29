@@ -1,14 +1,15 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSessionState } from '../lib/sessionState'
 import { Badge, Button, EmptyState, Input, Modal, Select, cx } from '../components/ui'
 import { addMonths, currentMonthKey, fmtDate, fmtEUR, monthOfDate, monthShort, parseAmount, todayISO } from '../lib/format'
 import { activeBuckets, activeVehicles, useStore } from '../store/useStore'
+import { round2 } from '../lib/calc/allocation'
 import { activeAccountingMonth } from '../lib/calc/balances'
 import { applyPlannedLink, plannedOptions, revertPlannedLink, type LinkEffect } from '../lib/calc/plannedLink'
 import { featureStatus } from '../lib/unlock'
 import { PlannedLinkBadge, PlannedLinkField } from '../components/PlannedLink'
 import type { SavingsMovement } from '../types'
-import { Pencil, Trash } from 'lucide-react'
+import { Pencil, Trash, X } from 'lucide-react'
 
 type Kind = 'entrada' | 'saida' | 'transferencia'
 
@@ -236,6 +237,37 @@ export function Movimentos() {
 
   const bucketName = (id: string) => data.savingsBuckets.find((b) => b.id === id)?.name ?? '–'
 
+  // ---------- Seleção de linhas para somar (só computador; não altera nada) ----------
+  const [picked, setPicked] = useState<Set<string>>(new Set())
+  const lastPicked = useRef<string | null>(null)
+  // Só contam as linhas à vista: mudar de filtro tira da soma o que deixou de aparecer.
+  const pickedRows = movements.filter((m) => picked.has(m.id))
+  const pickedSum = round2(pickedRows.reduce((sum, m) => sum + m.amount, 0))
+  const clearPicked = () => {
+    setPicked(new Set())
+    lastPicked.current = null
+  }
+  const pick = (id: string, range: boolean) => {
+    const next = new Set(pickedRows.map((m) => m.id))
+    const from = movements.findIndex((m) => m.id === lastPicked.current)
+    const to = movements.findIndex((m) => m.id === id)
+    if (range && from >= 0) {
+      for (const m of movements.slice(Math.min(from, to), Math.max(from, to) + 1)) next.add(m.id)
+    } else if (next.has(id)) next.delete(id)
+    else next.add(id)
+    lastPicked.current = id
+    setPicked(next)
+  }
+  const hasPicked = pickedRows.length > 0
+  useEffect(() => {
+    if (!hasPicked || modalOpen) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPicked(new Set())
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [hasPicked, modalOpen])
+
   return (
     <div className="fade-up flex flex-col gap-6">
       <div className="flex items-center justify-between gap-3">
@@ -313,7 +345,32 @@ export function Movimentos() {
                 const bucket = data.savingsBuckets.find((b) => b.id === m.bucketId)
                 const isTransfer = !!m.transferGroupId
                 return (
-                  <tr key={m.id} className={cx('odd:bg-surface-2/40', isTransfer && 'border-l-4 border-l-accent')}>
+                  <tr
+                    key={m.id}
+                    tabIndex={0}
+                    aria-selected={picked.has(m.id)}
+                    // Shift+clique não deve selecionar o texto da tabela.
+                    onMouseDown={(e) => { if (e.shiftKey) e.preventDefault() }}
+                    onClick={(e) => {
+                      const target = e.target as HTMLElement
+                      // Botões da linha e janelas abertas a partir dela não selecionam.
+                      if (!e.currentTarget.contains(target) || target.closest('button')) return
+                      if (!e.shiftKey && window.getSelection()?.toString()) return
+                      // O contorno de foco é só para quem usa o teclado.
+                      if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+                      pick(m.id, e.shiftKey)
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.target !== e.currentTarget || (e.key !== ' ' && e.key !== 'Enter')) return
+                      e.preventDefault()
+                      pick(m.id, e.shiftKey)
+                    }}
+                    className={cx(
+                      'cursor-pointer transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent',
+                      picked.has(m.id) ? 'bg-accent-soft' : 'odd:bg-surface-2/40 hover:bg-surface-2',
+                      isTransfer && 'border-l-4 border-l-accent',
+                    )}
+                  >
                     <td className="whitespace-nowrap px-3 py-2 text-xs text-muted">{fmtDate(m.date)}</td>
                     <td className="px-3 py-2">
                       <Badge tone={bucket?.kind === 'goal' ? 'goal' : 'neutral'}>{bucket?.name ?? '–'}</Badge>
@@ -356,11 +413,25 @@ export function Movimentos() {
             </tbody>
           </table>
         </div>
+        {hasPicked && (
+          <div className="fade-up sticky bottom-4 z-10 hidden items-center gap-3 self-center rounded-xl border border-border bg-surface py-1.5 pl-4 pr-2 text-sm shadow-lg md:flex">
+            <span className="text-muted" aria-live="polite">
+              {pickedRows.length} {pickedRows.length === 1 ? 'selecionado' : 'selecionados'} · soma{' '}
+              <strong className={cx('tnum font-semibold', pickedSum >= 0 ? 'text-positive' : 'text-negative')}>
+                {pickedSum > 0 ? '+' : ''}{fmtEUR(pickedSum)}
+              </strong>
+            </span>
+            <button onClick={clearPicked} className="rounded-lg p-1.5 text-muted hover:bg-surface-2 hover:text-text" aria-label="Limpar seleção" title="Limpar (Esc)">
+              <X size={15} strokeWidth={1.75} aria-hidden="true" />
+            </button>
+          </div>
+        )}
         </>
       )}
 
       <p className="text-xs text-muted">
         Os movimentos afetam imediatamente os saldos calculados em todos os ecrãs.
+        <span className="hidden md:inline"> Clica nas linhas para somar os valores (Shift+clique para um intervalo).</span>
       </p>
 
       <Modal

@@ -118,7 +118,11 @@ interface Store {
   addTransactions(ts: Omit<Transaction, 'id'>[]): Promise<void>
   // Igual a addTransactions, mas cada gasto pode vir já ligado a um movimento de
   // poupança existente (escolha do utilizador na importação do extrato).
-  addTransactionsLinked(items: { tx: Omit<Transaction, 'id'>; movementId?: string }[]): Promise<void>
+  // `createMovement`: cria também a saída do balde ligada ao gasto (igual ao botão "Criar
+  // movimento de poupança"); ignorado se a linha já vier ligada a um movimento existente.
+  addTransactionsLinked(
+    items: { tx: Omit<Transaction, 'id'>; movementId?: string; createMovement?: { bucketId: string; description: string } }[],
+  ): Promise<void>
   // Grava um gasto (novo ou existente) com categoria principal (despesa do plano
   // ou balde de poupança) + subcategoria opcional. Se a categoria for um balde,
   // cria/atualiza a saída correspondente na poupança; se deixar de ser, remove-a.
@@ -560,7 +564,8 @@ export const useStore = create<Store>((set, get) => ({
     const used = new Set<string>()
     const docs: Transaction[] = []
     const links: SavingsMovement[] = []
-    for (const { tx, movementId } of items) {
+    const created: SavingsMovement[] = []
+    for (const { tx, movementId, createMovement } of items) {
       const doc: Transaction = { ...tx, id: uid(), createdAt: nowISO() }
       docs.push(doc)
       // Só liga se o movimento ainda existir, continuar livre e não for usado por outra linha.
@@ -568,10 +573,18 @@ export const useStore = create<Store>((set, get) => ({
       if (m && !m.transactionId) {
         used.add(m.id)
         links.push({ ...m, transactionId: doc.id, linkedAfter: true })
+      } else if (createMovement && data.savingsBuckets.some((b) => b.id === createMovement.bucketId)) {
+        // A descrição nunca começa por "Gasto: " (reservado às saídas automáticas antigas).
+        const text = createMovement.description.trim() || doc.description
+        created.push({
+          id: uid(), createdAt: nowISO(), date: doc.date, bucketId: createMovement.bucketId,
+          amount: -Math.abs(doc.amount), description: text.startsWith('Gasto: ') ? text.slice(7) : text, transactionId: doc.id,
+        })
       }
     }
     await adapter!.putMany('transactions', docs)
     if (links.length) await adapter!.putMany('savingsMovements', links)
+    if (created.length) await adapter!.putMany('savingsMovements', created)
   },
 
   async saveTransaction(fields, existingId) {

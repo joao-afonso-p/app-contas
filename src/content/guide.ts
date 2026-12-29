@@ -193,7 +193,7 @@ export const GUIDE: GuideSection[] = [
           },
           {
             t: 'p',
-            text: 'Um Excel com tabela de movimentos é lido diretamente, sem IA e sem chave. A data de cada gasto é a do movimento (quando o dinheiro saiu da conta). Se o extrato trouxer saldos, a app avisa quando as contas não batem, porque pode faltar uma linha. Reforços e mobilizações da poupança e transferências para ti vêm desmarcados, e podes marcá-los. Só se sugere categoria quando há certeza: o mesmo comerciante já categorizado da mesma forma, ou a mesma transferência (mesmo recetor e valor). O resto fica sem categoria para escolheres. Para PDFs usa-se IA (OpenAI) com a tua própria chave, em Definições → OpenAI. A app avisa se uma linha parece repetida de um gasto que já tens.',
+            text: 'Um Excel com tabela de movimentos é lido diretamente, sem IA e sem chave. A data de cada gasto é a do movimento (quando o dinheiro saiu da conta). Se o extrato trouxer saldos, a app avisa quando as contas não batem, porque pode faltar uma linha. Reforços e mobilizações da poupança e transferências para ti vêm desmarcados, e podes marcá-los. Só se sugere categoria quando há certeza: o mesmo comerciante já categorizado da mesma forma, ou a mesma transferência (mesmo recetor e valor). O resto fica sem categoria para escolheres. Quando a categoria escolhida é um balde de poupança, a linha mostra uma etiqueta com o nome do balde: a saída é criada ao importar. Clica na etiqueta para não a criar. Em Gastos, o filtro de categoria "Pago pela poupança, sem movimento" mostra os que ainda não têm saída. Para PDFs usa-se IA (OpenAI) com a tua própria chave, em Definições → OpenAI. A app avisa se uma linha parece repetida de um gasto que já tens.',
           },
           { t: 'tip', text: 'A importação de extratos está disponível no computador. No telemóvel consultas tudo, mas não importas.' },
           {
@@ -253,7 +253,7 @@ export const GUIDE: GuideSection[] = [
         blocks: [
           {
             t: 'p',
-            text: 'Em Movimentos usas "+ Movimento" para registar depósitos, saídas e **transferências entre baldes**. O saldo de cada balde é sempre: o que foi planeado mais os movimentos.',
+            text: 'Em Movimentos usas "+ Movimento" para registar depósitos, saídas e **transferências entre baldes**. O saldo de cada balde é sempre: o que foi planeado mais os movimentos. No computador, clica nas linhas para ver a soma das que escolheste (Shift+clique apanha um intervalo).',
           },
           {
             t: 'example',

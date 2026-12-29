@@ -169,7 +169,7 @@ export function ProgressBar({
 
 export function Modal({
   open, onClose, title, children, wide, action,
-}: { open: boolean; onClose: () => void; title: string; children: ReactNode; wide?: boolean; action?: ReactNode }) {
+}: { open: boolean; onClose: () => void; title: string; children: ReactNode; wide?: boolean | 'xl'; action?: ReactNode }) {
   if (!open) return null
   return createPortal(
     <div
@@ -179,7 +179,7 @@ export function Modal({
       <div
         className={cx(
           'fade-up max-h-[80vh] w-full overflow-y-auto rounded-2xl bg-surface p-5 shadow-xl',
-          wide ? 'sm:max-w-3xl' : 'sm:max-w-md',
+          wide === 'xl' ? 'sm:max-w-4xl' : wide ? 'sm:max-w-3xl' : 'sm:max-w-md',
         )}
         onClick={(e) => e.stopPropagation()}
       >
