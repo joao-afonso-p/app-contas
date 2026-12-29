@@ -189,11 +189,11 @@ export const GUIDE: GuideSection[] = [
         blocks: [
           {
             t: 'p',
-            text: 'Em Gastos, usa "Importar extrato" e envia o PDF ou Excel do banco. A app extrai as linhas e sugere uma categoria para cada uma. **Revês tudo antes de importar** e o ficheiro não é guardado em lado nenhum.',
+            text: 'Em Gastos, usa "Importar extrato" e envia o PDF ou Excel do banco. A app lê as linhas e **revês tudo antes de importar**. O ficheiro não é guardado em lado nenhum.',
           },
           {
             t: 'p',
-            text: 'A importação usa IA (OpenAI) com a tua própria chave, que guardas em Definições → OpenAI. É opcional. A app avisa se uma linha parece repetida de um gasto que já tens.',
+            text: 'Um Excel com tabela de movimentos é lido diretamente, sem IA e sem chave. A data de cada gasto é a do movimento (quando o dinheiro saiu da conta). Se o extrato trouxer saldos, a app avisa quando as contas não batem, porque pode faltar uma linha. Reforços e mobilizações da poupança e transferências para ti vêm desmarcados, e podes marcá-los. Só se sugere categoria quando há certeza: o mesmo comerciante já categorizado da mesma forma, ou a mesma transferência (mesmo recetor e valor). O resto fica sem categoria para escolheres. Para PDFs usa-se IA (OpenAI) com a tua própria chave, em Definições → OpenAI. A app avisa se uma linha parece repetida de um gasto que já tens.',
           },
           { t: 'tip', text: 'A importação de extratos está disponível no computador. No telemóvel consultas tudo, mas não importas.' },
           {
