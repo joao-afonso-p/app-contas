@@ -48,6 +48,34 @@ interface PreviewRow {
   matchDismissed?: boolean
 }
 
+// Criar ou não a saída do balde ao importar. Mesma linguagem da lista de gastos: etiqueta com o
+// balde quando há movimento, só o ícone quando não há.
+function MovementToggle({ on, bucket, onToggle }: { on: boolean; bucket: string; onToggle: () => void }) {
+  const hint = on ? `Vai criar a saída do balde ${bucket}. Clica para não criar.` : `Criar também a saída do balde ${bucket}`
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-pressed={on}
+      aria-label={`Criar saída do balde ${bucket}`}
+      title={hint}
+      className={cx(
+        'flex h-7 min-w-0 max-w-full items-center rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent',
+        on ? 'hover:opacity-80' : 'px-1.5 text-muted hover:bg-surface-2 hover:text-text',
+      )}
+    >
+      {on ? (
+        <Badge tone="accent" className="min-w-0 max-w-full">
+          <ArrowLeftRight size={11} strokeWidth={2} aria-hidden="true" className="shrink-0" />
+          <span className="truncate">{bucket}</span>
+        </Badge>
+      ) : (
+        <ArrowLeftRight size={15} strokeWidth={1.75} aria-hidden="true" />
+      )}
+    </button>
+  )
+}
+
 // Resumo do que se leu do extrato (só para mostrar antes de importar).
 interface ImportInfo {
   total: number // linhas lidas do ficheiro
@@ -466,6 +494,7 @@ export function Gastos() {
     !r.movementId && !r.matchDismissed && findMovementMatches(r, data.savingsMovements, linkedMovementIds).length > 0
   const canMakeMovement = (r: PreviewRow) => r.included && !r.movementId && isBucketKey(r.optionKey) && !hasOpenMatches(r)
   const wantsMovement = (r: PreviewRow) => canMakeMovement(r) && r.makeMovement !== false
+  const movementCount = rows.filter(wantsMovement).length
 
   const doImport = () => {
     const included = rows.filter((r) => r.included)
@@ -1099,7 +1128,7 @@ export function Gastos() {
       </Modal>
 
       {/* Modal Importar extrato */}
-      <Modal open={importOpen} onClose={closeImport} title="Importar extrato" wide>
+      <Modal open={importOpen} onClose={closeImport} title="Importar extrato" wide={step === 2 ? 'xl' : true}>
         {step === 1 ? (
           <div className="flex flex-col gap-3">
             <div className="flex gap-2">
@@ -1226,45 +1255,59 @@ export function Gastos() {
                   : []
                 return (
                 <div key={`${r.date}-${i}`} className="flex flex-col gap-2 p-3">
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="flex min-w-0 flex-wrap items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={r.included}
-                      onChange={(e) => updateRow(i, { included: e.target.checked })}
-                    />
-                    <span className="tnum w-20 shrink-0 text-xs text-muted">{fmtDate(r.date)}</span>
-                    {r.duplicate && <Badge tone="warn">Duplicado</Badge>}
-                    {r.kind === 'savings' && <Badge>Poupança</Badge>}
-                    {r.kind === 'own' && <Badge tone="goal">Para ti</Badge>}
-                    <div className="min-w-0 max-w-[220px]">
-                      <div className="truncate text-sm font-medium text-text" title={r.nome || r.description}>
-                        {r.nome || r.description}
-                      </div>
+                {/* Colunas fixas (incluir | data | gasto | valor | categoria | movimento), para tudo ficar alinhado. */}
+                <div className="grid grid-cols-[1rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 md:gap-x-4 md:grid-cols-[1rem_4.75rem_minmax(0,1fr)_5.5rem_12rem_7.5rem]">
+                  <input
+                    type="checkbox"
+                    checked={r.included}
+                    onChange={(e) => updateRow(i, { included: e.target.checked })}
+                    aria-label={`Importar ${r.nome || r.description}`}
+                    className="h-4 w-4"
+                  />
+                  <span className={cx('tnum hidden text-xs text-muted md:block', !r.included && 'opacity-60')}>{fmtDate(r.date)}</span>
+                  <div className="min-w-0">
+                    <div className={cx('truncate text-sm font-medium text-text', !r.included && 'opacity-60')} title={r.nome || r.description}>
+                      {r.nome || r.description}
+                    </div>
+                    <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted">
+                      <span className="tnum shrink-0 md:hidden">{fmtDate(r.date)}</span>
+                      {r.duplicate && <Badge tone="warn" className="shrink-0">Duplicado</Badge>}
+                      {r.kind === 'savings' && <Badge className="shrink-0">Poupança</Badge>}
+                      {r.kind === 'own' && <Badge tone="goal" className="shrink-0">Para ti</Badge>}
                       {r.nome && r.description && (
-                        <div className="truncate text-xs text-muted" title={r.description}>{r.description}</div>
+                        <span className={cx('truncate', !r.included && 'opacity-60')} title={r.description}>{r.description}</span>
                       )}
                     </div>
-                    <Money value={-r.amount} className="w-20 shrink-0 text-right font-semibold" />
                   </div>
+                  <Money value={-r.amount} className={cx('text-right text-sm font-semibold', !r.included && 'opacity-60')} />
                   <Select
                     value={r.optionKey}
                     onChange={(e) => updateRow(i, { optionKey: e.target.value })}
                     disabled={!r.included}
-                    className="w-full sm:w-48"
+                    aria-label={`Categoria de ${r.nome || r.description}`}
+                    className="col-span-2 w-full min-w-0 md:col-span-1"
                   >
                     <option value="">Escolher</option>
                     {categoryOptions(data).map((o) => (
                       <option key={keyOf(o.groupId, o.subcategoryId)} value={keyOf(o.groupId, o.subcategoryId)}>{o.label}</option>
                     ))}
                   </Select>
+                  <div className="flex min-w-0 justify-end md:justify-start">
+                    {canMakeMovement(r) && (
+                      <MovementToggle
+                        on={r.makeMovement !== false}
+                        bucket={bucketNameOf(splitKey(r.optionKey).groupId ?? '')}
+                        onToggle={() => updateRow(i, { makeMovement: r.makeMovement === false })}
+                      />
+                    )}
+                    {linked && (
+                      <Badge tone="accent" className="min-w-0 max-w-full">
+                        <ArrowLeftRight size={11} strokeWidth={2} aria-hidden="true" className="shrink-0" />
+                        <span className="truncate">{bucketNameOf(linked.bucketId)}</span>
+                      </Badge>
+                    )}
+                  </div>
                 </div>
-                {canMakeMovement(r) && (
-                  <label className="flex cursor-pointer items-center gap-2 pl-6 text-xs text-muted">
-                    <input type="checkbox" checked={r.makeMovement !== false} onChange={(e) => updateRow(i, { makeMovement: e.target.checked })} />
-                    {`Criar saída do balde ${bucketNameOf(splitKey(r.optionKey).groupId ?? '')} (${fmtEUR(r.amount)})`}
-                  </label>
-                )}
                 {linked && (
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-accent-soft px-3 py-2 text-xs">
                     <span className="min-w-0 text-text">
@@ -1297,21 +1340,24 @@ export function Gastos() {
                 )
               })}
             </div>
-            {rows.some(wantsMovement) && (
-              <p className="text-xs text-muted">
-                {`${rows.filter(wantsMovement).length} ${rows.filter(wantsMovement).length === 1 ? 'gasto vai' : 'gastos vão'} criar a saída do balde (podes desmarcar em cada linha).`}
-              </p>
-            )}
-            {includedSemCategoria > 0 && (
-              <p className="text-xs text-muted">
-                {`${includedSemCategoria} ${includedSemCategoria === 1 ? 'linha vai ficar' : 'linhas vão ficar'} sem categoria: podes atribuir agora ou depois, na lista de gastos.`}
-              </p>
-            )}
-            <div className="flex justify-end gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+              <div className="flex min-w-0 flex-1 flex-col gap-0.5 text-xs text-muted">
+                {movementCount > 0 && (
+                  <span className="flex items-center gap-1.5">
+                    <ArrowLeftRight size={12} strokeWidth={2} aria-hidden="true" className="shrink-0 text-accent-strong" />
+                    {`${movementCount} ${movementCount === 1 ? 'gasto cria' : 'gastos criam'} também a saída do balde. Clica na etiqueta para não criar.`}
+                  </span>
+                )}
+                {includedSemCategoria > 0 && (
+                  <span>{`${includedSemCategoria} ${includedSemCategoria === 1 ? 'linha fica' : 'linhas ficam'} sem categoria: podes atribuir agora ou depois.`}</span>
+                )}
+              </div>
+            <div className="flex shrink-0 gap-2">
               <Button variant="ghost" onClick={() => setStep(1)}>Voltar</Button>
               <Button onClick={doImport} disabled={!canImport}>
                 {`Importar ${includedCount} gasto${includedCount === 1 ? '' : 's'}`}
               </Button>
+            </div>
             </div>
           </div>
         )}
