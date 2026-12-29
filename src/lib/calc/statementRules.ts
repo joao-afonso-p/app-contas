@@ -59,6 +59,8 @@ export function suggestName(description: string): string {
     const who = after ? titleCase(after) : ''
     return who ? `Transferência para ${who}` : 'Transferência'
   }
+  if (/lev\.? ?atm/.test(d)) return 'Levantamento ATM'
+  if (/portagem/.test(d)) return 'Portagem'
   const m = merchantText(description)
   return m ? titleCase(m) : ''
 }

@@ -79,16 +79,12 @@ Recebes texto extraído de um PDF ou Excel de um banco. Responde SEMPRE em JSON 
 
 PASSO 1 — VIABILIDADE (poupa tokens): decide primeiro se o texto é mesmo um extrato/lista de movimentos com, no mínimo, data + descrição + valor por linha. Se NÃO for (ex.: outro tipo de documento, texto sem movimentos, PDF sem dados legíveis), devolve exatamente {"viable": false, "reason": "<motivo curto>", "rows": []} e PARA. Não inventes movimentos.
 
-PASSO 2 — EXTRAÇÃO (só se viável): extrai TODAS as linhas de movimento, EXCETO transferências do próprio utilizador para a sua conta poupança (ex.: "Reforço Poupança", "Reforço poupança BPI", "Transferência para poupança", constituição/aplicação de poupança). Isso é dinheiro a passar da conta à ordem para a poupança, NÃO é um gasto: não incluas essas linhas na resposta, nem sequer com categoria vazia. Para cada uma devolve um objeto com:
-- "date": data do movimento em formato "YYYY-MM-DD".
+PASSO 2 — EXTRAÇÃO (só se viável): extrai TODAS as linhas de movimento (entradas e saídas, sem saltar nenhuma), EXCETO transferências do próprio utilizador para a sua conta poupança (ex.: "Reforço Poupança", "Reforço poupança BPI", "Transferência para poupança", constituição/aplicação de poupança). Isso é dinheiro a passar da conta à ordem para a poupança, NÃO é um gasto: não incluas essas linhas na resposta, nem sequer com categoria vazia. Para cada uma devolve um objeto com:
+- "date": data do MOVIMENTO (a data em que o dinheiro entrou ou saiu da conta, a da coluna principal do extrato, não a data valor nem a que vem escrita na descrição) em formato "YYYY-MM-DD".
 - "valor": número com o SINAL do extrato (saídas/débitos negativos, entradas/créditos positivos). Usa ponto como separador decimal.
 - "descricao": o descritivo CRU do banco, tal como aparece.
 - "nome": um nome curto, simples e descritivo do movimento (o utilizador afina depois). Ex.: "Pingo Doce", "Portagem", "Transferência recebida".
-- "categoria": segue esta ordem, e na dúvida deixa SEMPRE "" (vazio) para o utilizador classificar à mão:
-   1) MATCH DE HISTÓRICO (prioritário): procura no histórico fornecido um descritivo MUITO semelhante — mesmo comerciante, mesmo NIF, mesmo IBAN, ou o mesmo padrão de descritivo — e usa EXATAMENTE a mesma categoria que ficou atribuída a esse. Este é o método principal.
-   2) DEDUÇÃO ÓBVIA (só se não houver match no histórico): apenas se tiveres MUITA certeza pelo tipo (portagens/transportes, restauração/cafés, cinema/lazer, supermercado/alimentação, farmácia/saúde…).
-   3) Caso contrário, "" (vazio). É melhor deixar vazio do que arriscar uma categoria errada.
-  A categoria TEM de ser exatamente uma das categorias válidas fornecidas; caso contrário deixa "".
+- "categoria": deixa SEMPRE "" (vazio). A app classifica por regras próprias.
 
 Obrigatório por linha: date, valor e descricao. Linhas sem estes três não devem ser incluídas.
 Formato de saída: {"viable": true, "reason": "", "rows": [ ... ]}`
@@ -96,26 +92,14 @@ Formato de saída: {"viable": true, "reason": "", "rows": [ ... ]}`
 export async function extractStatement(params: {
   text: string
   apiKey: string
-  categoryNames: string[]
-  history: HistoryEntry[]
+  categoryNames?: string[]
+  history?: HistoryEntry[]
   onProgress?: (latest: string) => void // último movimento visto no stream (linha viva)
 }): Promise<ExtractResult> {
-  const { text, apiKey, categoryNames, history, onProgress } = params
+  const { text, apiKey, onProgress } = params
+  const categoryNames = params.categoryNames ?? []
 
-  const userContent = [
-    `Categorias válidas (usa exatamente estes nomes em "categoria", ou "" se não tiveres certeza):`,
-    categoryNames.length ? categoryNames.join(' | ') : '(nenhuma definida)',
-    '',
-    `Histórico recente (descritivo | nome | categoria) — usa-o como fonte PRINCIPAL para classificar: se um novo descritivo for muito parecido com um destes (mesmo comerciante/NIF/IBAN/padrão), reutiliza a mesma categoria:`,
-    history.length
-      ? history.map((h) => `${h.descritivo} | ${h.nome} | ${h.categoria}`).join('\n')
-      : '(sem histórico)',
-    '',
-    'Texto extraído do ficheiro do banco:',
-    '"""',
-    text.slice(0, 120_000), // salvaguarda de tamanho
-    '"""',
-  ].join('\n')
+  const userContent = ['Texto extraído do ficheiro do banco:', '"""', text.slice(0, 120_000), '"""'].join('\n') // salvaguarda de tamanho
 
   let res: Response
   try {

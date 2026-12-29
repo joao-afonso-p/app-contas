@@ -59,3 +59,17 @@ async function excelToText(file: File): Promise<string> {
   }
   return parts.join('\n').trim()
 }
+
+// Linhas e células de cada folha do Excel, tal como estão (para ler a tabela sem modelo).
+// Devolve null se o ficheiro não for Excel.
+export async function fileToSheets(file: File): Promise<unknown[][][] | null> {
+  if (!EXCEL_EXT.test(file.name)) return null
+  const XLSX = await import('xlsx')
+  const wb = XLSX.read(new Uint8Array(await file.arrayBuffer()), { type: 'array', cellDates: true })
+  const sheets: unknown[][][] = []
+  for (const name of wb.SheetNames) {
+    const sheet = wb.Sheets[name]
+    if (sheet) sheets.push(XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, raw: true, defval: null, blankrows: false }))
+  }
+  return sheets
+}

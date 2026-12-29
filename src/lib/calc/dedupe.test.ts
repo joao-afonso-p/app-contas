@@ -26,4 +26,13 @@ describe('dedupe', () => {
     expect(d.check({ date: '2026-10-05', amount: 1.5, description: 'CAFE' })).toBe(false)
     expect(d.check({ date: '2026-10-05', amount: 1.5, description: 'CAFE' })).toBe(true)
   })
+
+  it('com consume: cada gasto guardado explica só uma linha, e iguais no extrato não se marcam entre si', () => {
+    const d = makeDuplicateDetector([{ date: '2026-10-05', amount: 1.5, description: 'CAFE' }], { consume: true })
+    expect(d.check({ date: '2026-10-05', amount: 1.5, description: 'CAFE' })).toBe(true)
+    expect(d.check({ date: '2026-10-05', amount: 1.5, description: 'CAFE' })).toBe(false)
+    const none = makeDuplicateDetector([], { consume: true })
+    expect(none.check({ date: '2026-10-05', amount: 1.5, description: 'CAFE' })).toBe(false)
+    expect(none.check({ date: '2026-10-05', amount: 1.5, description: 'CAFE' })).toBe(false)
+  })
 })

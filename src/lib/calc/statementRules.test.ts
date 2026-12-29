@@ -28,6 +28,11 @@ describe('chaves e nomes', () => {
     expect(suggestName('27/12 COMPRA ELEC 1265876/00 BRASAO COLISEU PORTO')).toBe('Brasao Coliseu Porto')
   })
 
+  it('levantamentos e portagens têm nome próprio', () => {
+    expect(suggestName('22/12 LEV. ATM ELEC 2076878/67 MarShopping - Ikea, P. 0 MATO')).toBe('Levantamento ATM')
+    expect(suggestName('21/12 PAG. PORTAGEM/TELEF. PUBL. ELEC 1265876/61')).toBe('Portagem')
+  })
+
   it('débitos diretos e serviços perdem o número de contrato', () => {
     expect(merchantKey('DD ENDESA ENERGIA 50251008327')).toBe('m|endesa energia')
     expect(merchantKey('PAGSERV CAMARA MUNICIPAL DA MAIA 930047729')).toBe('m|camara municipal da maia')

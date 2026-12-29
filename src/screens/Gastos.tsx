@@ -5,13 +5,13 @@ import {
 import { CategoryPicker } from '../components/CategoryPicker'
 import { TagChips, TagFilter, TagInput } from '../components/Tags'
 import { addTags, allTags, matchesAnyTag, removeTags, tagKey } from '../lib/calc/tags'
-import { normalizeDesc, parseBankStatement } from '../lib/calc/budgets'
+import { parseBankStatement } from '../lib/calc/budgets'
 import {
   activeGroups, allGroups, categoryOptions, isUnassigned, labelFor, legacyNeedingMapping, makeResolver, matchOptionByText,
-  newSubcategory, subcategoriesOf, suggestOption, txCategoryFields,
+  newSubcategory, subcategoriesOf, txCategoryFields,
 } from '../lib/calc/categories'
-import { fileToText, isSupportedFile } from '../lib/ai/extractText'
-import { buildStatementHistory, extractStatement, rowsToStatementText } from '../lib/ai/openai'
+import { fileToSheets, fileToText, isSupportedFile } from '../lib/ai/extractText'
+import { extractStatement, rowsToStatementText } from '../lib/ai/openai'
 import { getOpenAiKey } from '../lib/apiKey'
 import { deliverFile } from '../lib/download'
 import { transactionsToCsv } from '../lib/exportTransactions'
@@ -20,9 +20,11 @@ import {
 } from '../lib/format'
 import { useSessionState } from '../lib/sessionState'
 import { makeDuplicateDetector } from '../lib/calc/dedupe'
+import { parseStatementTable, type ParsedTable } from '../lib/calc/statementParse'
+import { buildHistoryIndex, classifyLine, historyName, suggestCategory, suggestName, type LineKind } from '../lib/calc/statementRules'
 import { findMovementMatches } from '../lib/calc/matchMovements'
 import { isAutoBucketMovement, useStore } from '../store/useStore'
-import type { CategoryRule, Transaction } from '../types'
+import type { Transaction } from '../types'
 import { ArrowLeftRight, Link, Pencil, Trash, TriangleAlert } from 'lucide-react'
 
 interface PreviewRow {
@@ -34,12 +36,24 @@ interface PreviewRow {
   optionKey: string // `${groupId}|${subcategoryId}` ('' = sem categoria)
   suggested: string
   duplicate: boolean
+  // 'savings' (reforço/mobilização da poupança) e 'own' (transferência para o próprio) vêm desmarcadas.
+  kind?: LineKind
   // Movimento de poupança que o utilizador confirmou ser este gasto (nunca é automático).
   movementId?: string
   // Valores anteriores à ligação, para "Desligar" repor.
   beforeLink?: { nome: string; optionKey: string }
   // "Não é este": deixa de sugerir movimentos para esta linha.
   matchDismissed?: boolean
+}
+
+// Resumo do que se leu do extrato (só para mostrar antes de importar).
+interface ImportInfo {
+  total: number // linhas lidas do ficheiro
+  credits: number // entradas, que não são gastos
+  savings: number
+  own: number
+  missing: number // soma do que o saldo do extrato diz que falta (0 = bate certo)
+  gaps: number
 }
 
 const keyOf = (groupId?: string, subId?: string) => (groupId ? `${groupId}|${subId ?? ''}` : '')
@@ -243,6 +257,7 @@ export function Gastos() {
   const [processing, setProcessing] = useState('')
   const [liveLine, setLiveLine] = useState('')
   const [fileError, setFileError] = useState('')
+  const [importInfo, setImportInfo] = useState<ImportInfo | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const openImport = () => {
@@ -254,6 +269,7 @@ export function Gastos() {
     setProcessing('')
     setLiveLine('')
     setFileError('')
+    setImportInfo(null)
     setImportOpen(true)
   }
 
@@ -267,22 +283,33 @@ export function Gastos() {
     setProcessing('')
     setLiveLine('')
     setFileError('')
+    setImportInfo(null)
   }
 
   const processFile = async (file: File) => {
     setFileError('')
     setNoRows(false)
-    const apiKey = getOpenAiKey()
-    if (!apiKey) {
-      setFileError('Ainda não configuraste a API key do OpenAI. Vai a Definições → OpenAI e cola a tua key.')
-      return
-    }
     if (!isSupportedFile(file)) {
       setFileError('Só são suportados ficheiros PDF ou Excel (.xlsx/.xls).')
       return
     }
     try {
+      // Excel com tabela reconhecível: lê-se diretamente, sem modelo (nem API key) e sem perder linhas.
       setProcessing('A ler o ficheiro…')
+      const sheets = await fileToSheets(file)
+      const table = sheets?.map((rows) => parseStatementTable(rows)).find((t) => t && t.lines.length > 0)
+      if (table) {
+        setProcessing('')
+        analyzeTable(table)
+        return
+      }
+
+      const apiKey = getOpenAiKey()
+      if (!apiKey) {
+        setProcessing('')
+        setFileError('Não reconheci a tabela deste ficheiro e ainda não configuraste a API key do OpenAI (Definições → OpenAI), necessária para ler PDFs.')
+        return
+      }
       const text = await fileToText(file)
       if (!text.trim()) {
         setFileError('Não foi possível ler texto deste ficheiro (pode ser um PDF digitalizado/imagem).')
@@ -291,14 +318,7 @@ export function Gastos() {
       }
       setProcessing('A analisar o extrato…')
       setLiveLine('')
-      const history = buildStatementHistory(data.transactions, (t) => labelFor(resolve(t), data), todayISO())
-      const result = await extractStatement({
-        text,
-        apiKey,
-        categoryNames: categoryOptions(data).map((o) => o.label),
-        history,
-        onProgress: (latest) => setLiveLine(latest),
-      })
+      const result = await extractStatement({ text, apiKey, onProgress: (latest) => setLiveLine(latest) })
       setProcessing('')
       setLiveLine('')
       if (!result.viable || result.rows.length === 0) {
@@ -318,6 +338,53 @@ export function Gastos() {
     }
   }
 
+  // Sugestões só por regras seguras (ver lib/calc/statementRules.ts): na dúvida fica sem categoria.
+  const statementContext = () => {
+    const resolved = (t: Transaction) => resolve(t)
+    return {
+      index: buildHistoryIndex(data.transactions, resolved),
+      groups: groups.filter((g) => g.kind === 'expense'),
+    }
+  }
+
+  // Extrato em tabela (Excel): data do movimento, saldo verificado, poupança e transferências próprias à parte.
+  const analyzeTable = (table: ParsedTable) => {
+    const { index, groups: expenseGroups } = statementContext()
+    const detector = makeDuplicateDetector(data.transactions, { consume: true })
+    let credits = 0
+    let savings = 0
+    let own = 0
+    const out: PreviewRow[] = []
+    for (const line of table.lines) {
+      if (line.amount > 0) { credits++; continue }
+      const kind = classifyLine(line.description, table.holder)
+      if (kind === 'savings') savings++
+      if (kind === 'own') own++
+      const sug = kind === 'expense' ? suggestCategory(line, index, expenseGroups) : undefined
+      const nome = historyName(line.description, line.amount, index) ?? sug?.nome ?? suggestName(line.description)
+      const amount = Math.round(-line.amount * 100) / 100
+      const duplicate = detector.check({ date: line.date, amount, description: line.description })
+      const suggested = keyOf(sug?.groupId, sug?.subcategoryId)
+      out.push({
+        date: line.date, nome, description: line.description, amount,
+        included: kind === 'expense' && !duplicate, optionKey: suggested, suggested, duplicate, kind,
+      })
+    }
+    if (out.length === 0) {
+      setFileError('Foram lidos movimentos, mas nenhum é uma saída/gasto (só entradas).')
+      return
+    }
+    // Poupança e transferências próprias ficam no fim, desmarcadas.
+    out.sort((a, b) => Number(a.kind !== 'expense') - Number(b.kind !== 'expense'))
+    setImportInfo({
+      total: table.lines.length, credits, savings, own,
+      missing: Math.round(table.gaps.reduce((s, g) => s + g.missing, 0) * 100) / 100, gaps: table.gaps.length,
+    })
+    setRows(out)
+    setNoRows(false)
+    setStep(2)
+  }
+
   const analyze = (text: string = rawText) => {
     const parsed = parseBankStatement(text)
     if (parsed.length === 0) {
@@ -326,16 +393,22 @@ export function Gastos() {
       return
     }
     setNoRows(false)
+    setImportInfo(null)
 
     const detector = makeDuplicateDetector(data.transactions)
+    const { index, groups: expenseGroups } = statementContext()
 
     setRows(parsed.map((r) => {
-      const opt = matchOptionByText(r.categoriaText, data) ?? suggestOption(r.description, data.categoryRules, data)
-      const suggested = keyOf(opt?.groupId, opt?.subcategoryId)
+      // A categoria escrita à mão (texto colado) vale; senão só sugestões seguras.
+      const typed = matchOptionByText(r.categoriaText, data)
+      const sug = typed ? undefined : suggestCategory({ description: r.description, amount: -r.amount }, index, expenseGroups)
+      const suggested = typed ? keyOf(typed.groupId, typed.subcategoryId) : keyOf(sug?.groupId, sug?.subcategoryId)
+      const nome = r.nome || historyName(r.description, -r.amount, index) || sug?.nome || ''
+      const kind = classifyLine(r.description)
       const duplicate = detector.check({ date: r.date, amount: r.amount, description: r.description })
       return {
-        date: r.date, nome: r.nome, description: r.description, amount: r.amount,
-        included: !duplicate, optionKey: suggested, suggested, duplicate,
+        date: r.date, nome, description: r.description, amount: r.amount,
+        included: kind === 'expense' && !duplicate, optionKey: suggested, suggested, duplicate, kind,
       }
     }))
     setStep(2)
@@ -394,22 +467,6 @@ export function Gastos() {
       }
     }))
 
-    // Aprendizagem: cria regras para linhas cuja categoria escolhida difere da sugestão.
-    // Linhas ligadas a um movimento ficam de fora (a categoria veio do balde, não do texto).
-    const existingKeywords = new Set(data.categoryRules.map((rule) => normalizeDesc(rule.keyword)))
-    for (const r of included) {
-      if (r.movementId) continue
-      if (r.optionKey && r.optionKey !== r.suggested) {
-        const words = normalizeDesc(r.description).split(' ').filter((w) => w.length > 2)
-        const keyword = words.slice(0, 2).join(' ')
-        if (keyword && !existingKeywords.has(keyword)) {
-          const { groupId: g, subId: sub } = splitKey(r.optionKey)
-          const rule: CategoryRule = { id: uid(), keyword, categoryId: '', planCategoryId: g, subcategoryId: sub }
-          void put('categoryRules', rule)
-          existingKeywords.add(keyword)
-        }
-      }
-    }
     closeImport()
   }
 
@@ -1124,6 +1181,23 @@ export function Gastos() {
           </div>
         ) : (
           <div className="flex flex-col gap-3">
+            {importInfo && (
+              <div className="flex flex-col gap-1 rounded-xl bg-surface-2 px-3 py-2 text-xs text-muted">
+                <span>
+                  {`${importInfo.total} linhas no ficheiro: ${rows.filter((r) => r.kind === 'expense').length} gastos`}
+                  {importInfo.savings > 0 && `, ${importInfo.savings} de poupança`}
+                  {importInfo.own > 0 && `, ${importInfo.own} para ti`}
+                  {importInfo.credits > 0 && `, ${importInfo.credits} entradas (ignoradas)`}
+                  {'.'}
+                  {(importInfo.savings > 0 || importInfo.own > 0) && ' Poupança e transferências para ti vêm desmarcadas; marca-as se quiseres importar.'}
+                </span>
+                {importInfo.gaps > 0 && (
+                  <span className="font-medium text-warn">
+                    {`O saldo do extrato não bate certo (${fmtEUR(Math.abs(importInfo.missing))} de diferença em ${importInfo.gaps} ${importInfo.gaps === 1 ? 'sítio' : 'sítios'}): pode faltar alguma linha no ficheiro.`}
+                  </span>
+                )}
+              </div>
+            )}
             <div className="flex max-h-[50dvh] flex-col divide-y divide-border overflow-y-auto rounded-xl border border-border">
               {rows.map((r, i) => {
                 const linked = r.movementId ? movementById(r.movementId) : undefined
@@ -1141,6 +1215,8 @@ export function Gastos() {
                     />
                     <span className="tnum w-20 shrink-0 text-xs text-muted">{fmtDate(r.date)}</span>
                     {r.duplicate && <Badge tone="warn">Duplicado</Badge>}
+                    {r.kind === 'savings' && <Badge>Poupança</Badge>}
+                    {r.kind === 'own' && <Badge tone="goal">Para ti</Badge>}
                     <div className="min-w-0 max-w-[220px]">
                       <div className="truncate text-sm font-medium text-text" title={r.nome || r.description}>
                         {r.nome || r.description}
