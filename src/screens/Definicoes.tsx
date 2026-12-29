@@ -281,11 +281,11 @@ function OpenAiSection() {
 
   return (
     <section>
-      <SectionTitle>OpenAI (importar por IA)</SectionTitle>
+      <SectionTitle>OpenAI (importar PDFs)</SectionTitle>
       <Card>
         <p className="mb-3 text-sm text-muted">
-          Cola aqui a tua API key do OpenAI para usar o "Extrair de ficheiro (PDF/Excel)" na
-          importação de extratos. A key fica guardada <strong className="text-text">só neste dispositivo</strong>{' '}
+          Cola aqui a tua API key do OpenAI para importar extratos em PDF. Os Excel com tabela
+          são lidos sem IA e não precisam de key. A key fica guardada <strong className="text-text">só neste dispositivo</strong>{' '}
           (não é sincronizada nem partilhada) e é usada diretamente para falar com o OpenAI.
         </p>
         <div className="flex flex-wrap items-center gap-2">

@@ -24,7 +24,10 @@ const keyOf = (amount: number, description: string): string => `${amount}|${desc
 
 // Devolve um detetor que se vai "alimentando": cada item novo é comparado com
 // os já conhecidos (existentes + linhas anteriores do mesmo extrato).
-export function makeDuplicateDetector(existing: DedupeItem[]) {
+//
+// `consume`: cada gasto já guardado só "explica" uma linha do extrato, e linhas iguais dentro do
+// próprio extrato não se marcam entre si (dois cafés iguais no mesmo dia são dois gastos).
+export function makeDuplicateDetector(existing: DedupeItem[], opts: { consume?: boolean } = {}) {
   const byKey = new Map<string, string[]>()
   const add = (it: DedupeItem) => {
     const k = keyOf(it.amount, it.description)
@@ -37,7 +40,12 @@ export function makeDuplicateDetector(existing: DedupeItem[]) {
     // Marca o item como conhecido e diz se já havia um parecido.
     check(it: DedupeItem): boolean {
       const dates = byKey.get(keyOf(it.amount, it.description))
-      const duplicate = Boolean(dates?.some((d) => datesAreClose(d, it.date)))
+      const at = dates ? dates.findIndex((d) => datesAreClose(d, it.date)) : -1
+      const duplicate = at >= 0
+      if (opts.consume) {
+        if (duplicate) dates!.splice(at, 1)
+        return duplicate
+      }
       if (!duplicate) add(it)
       return duplicate
     },
