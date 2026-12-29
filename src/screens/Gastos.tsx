@@ -38,6 +38,8 @@ interface PreviewRow {
   duplicate: boolean
   // 'savings' (reforço/mobilização da poupança) e 'own' (transferência para o próprio) vêm desmarcadas.
   kind?: LineKind
+  // Só conta com categoria de balde: false = não criar a saída do balde (por defeito cria).
+  makeMovement?: boolean
   // Movimento de poupança que o utilizador confirmou ser este gasto (nunca é automático).
   movementId?: string
   // Valores anteriores à ligação, para "Desligar" repor.
@@ -110,7 +112,7 @@ export function Gastos() {
   const [subFilter, setSubFilter] = useState<string>('all') // 'all' | 'none' | subcategoryId
   const [tagFilter, setTagFilter] = useState<string[]>([])
   const tagOptions = allTags(data.transactions)
-  const filterSubs = categoryFilter !== 'all' && categoryFilter !== 'none'
+  const filterSubs = categoryFilter !== 'all' && categoryFilter !== 'none' && categoryFilter !== 'nomove'
     ? subcategoriesOf(data.subcategories, categoryFilter)
     : []
 
@@ -120,6 +122,11 @@ export function Gastos() {
     .filter((t) => {
       if (categoryFilter === 'all') return true
       if (categoryFilter === 'none') return isUnassigned(resolve(t))
+      // Pagos pela poupança (categoria de balde) que ainda não têm saída ligada.
+      if (categoryFilter === 'nomove') {
+        const g = resolve(t).groupId
+        return Boolean(g && data.savingsBuckets.some((b) => b.id === g)) && !data.savingsMovements.some((m) => m.transactionId === t.id)
+      }
       const r = resolve(t)
       if (r.groupId !== categoryFilter) return false
       if (subFilter === 'all') return true
@@ -133,7 +140,7 @@ export function Gastos() {
 
   // "Sem categoria" mostra todos (é uma lista de trabalho); sem mês, só os mais recentes.
   const [limit, setLimit] = useState(LIST_PAGE)
-  const limited = !selectedMonth && categoryFilter !== 'none'
+  const limited = !selectedMonth && categoryFilter !== 'none' && categoryFilter !== 'nomove'
   const visible = limited ? filtered.slice(0, limit) : filtered
   const hiddenCount = filtered.length - visible.length
   const countLabel = hiddenCount > 0 ? `${visible.length} de ${filtered.length} gasto(s)` : `${filtered.length} gasto(s)`
@@ -449,6 +456,17 @@ export function Gastos() {
     updateRow(index, { movementId: undefined, nome: r.beforeLink.nome, optionKey: r.beforeLink.optionKey, beforeLink: undefined })
   }
 
+  // Criar a saída do balde: só com categoria de balde, linha marcada, sem movimento ligado e sem
+  // movimentos parecidos por resolver (esses resolvem-se primeiro com "É este" / "Não é nenhum").
+  const isBucketKey = (key: string) => {
+    const g = splitKey(key).groupId
+    return Boolean(g && data.savingsBuckets.some((b) => b.id === g))
+  }
+  const hasOpenMatches = (r: PreviewRow) =>
+    !r.movementId && !r.matchDismissed && findMovementMatches(r, data.savingsMovements, linkedMovementIds).length > 0
+  const canMakeMovement = (r: PreviewRow) => r.included && !r.movementId && isBucketKey(r.optionKey) && !hasOpenMatches(r)
+  const wantsMovement = (r: PreviewRow) => canMakeMovement(r) && r.makeMovement !== false
+
   const doImport = () => {
     const included = rows.filter((r) => r.included)
     if (included.length === 0) return
@@ -464,6 +482,7 @@ export function Gastos() {
           ...txCategoryFields(data, g, sub),
         },
         movementId: r.movementId,
+        ...(wantsMovement(r) ? { createMovement: { bucketId: splitKey(r.optionKey).groupId!, description: r.nome || r.description } } : {}),
       }
     }))
 
@@ -539,6 +558,7 @@ export function Gastos() {
             <Select value={categoryFilter} onChange={(e) => { setCategoryFilter(e.target.value); setSubFilter('all') }} className="w-full min-w-0">
               <option value="all">Todas</option>
               <option value="none">Sem categoria</option>
+              {data.savingsBuckets.some((b) => !b.archived) && <option value="nomove">Pago pela poupança, sem movimento</option>}
               {groups.map((g) => (
                 <option key={g.id} value={g.id}>{g.kind === 'bucket' ? `${g.name} (poupança)` : g.name}</option>
               ))}
@@ -1239,6 +1259,12 @@ export function Gastos() {
                     ))}
                   </Select>
                 </div>
+                {canMakeMovement(r) && (
+                  <label className="flex cursor-pointer items-center gap-2 pl-6 text-xs text-muted">
+                    <input type="checkbox" checked={r.makeMovement !== false} onChange={(e) => updateRow(i, { makeMovement: e.target.checked })} />
+                    {`Criar saída do balde ${bucketNameOf(splitKey(r.optionKey).groupId ?? '')} (${fmtEUR(r.amount)})`}
+                  </label>
+                )}
                 {linked && (
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-accent-soft px-3 py-2 text-xs">
                     <span className="min-w-0 text-text">
@@ -1271,6 +1297,11 @@ export function Gastos() {
                 )
               })}
             </div>
+            {rows.some(wantsMovement) && (
+              <p className="text-xs text-muted">
+                {`${rows.filter(wantsMovement).length} ${rows.filter(wantsMovement).length === 1 ? 'gasto vai' : 'gastos vão'} criar a saída do balde (podes desmarcar em cada linha).`}
+              </p>
+            )}
             {includedSemCategoria > 0 && (
               <p className="text-xs text-muted">
                 {`${includedSemCategoria} ${includedSemCategoria === 1 ? 'linha vai ficar' : 'linhas vão ficar'} sem categoria: podes atribuir agora ou depois, na lista de gastos.`}
